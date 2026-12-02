@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure Connect Chat</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:640px;margin:2rem auto;padding:0 1rem}
+  input,button{padding:.5rem;margin:.2rem 0}
+  #log{border:1px solid #ccc;height:280px;overflow-y:auto;padding:.5rem;margin:.5rem 0}
+  .sys{color:#888;font-style:italic}
+  #chat{display:none}
+</style>
+</head>
+<body>
+<h2>Secure Connect</h2>
+<div id="auth">
+  <input id="u" placeholder="username"> <input id="p" type="password" placeholder="password (8+ chars)">
+  <button onclick="auth('signup')">Sign up</button>
+  <button onclick="auth('login')">Log in</button>
+  <p id="err" style="color:#c00"></p>
+</div>
+<div id="chat">
+  <div id="online"></div>
+  <div id="log"></div>
+  <input id="m" placeholder="Type a message" style="width:70%">
+  <button onclick="send()">Send</button>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+// textContent (never innerHTML) so chat messages can't inject HTML/XSS
+const add = (text, cls='') => { const d=document.createElement('div'); d.className=cls; d.textContent=text; $('log').appendChild(d); $('log').scrollTop=1e9; };
+let socket;
+
+async function auth(kind) {
+  $('err').textContent = '';
+  const body = JSON.stringify({ username: $('u').value, password: $('p').value });
+  const headers = { 'Content-Type': 'application/json' };
+  let r = await fetch('/api/auth/' + kind, { method: 'POST', headers, body });
+  let d = await r.json();
+  if (!r.ok) return $('err').textContent = d.error;
+  if (kind === 'signup') {
+    r = await fetch('/api/auth/login', { method: 'POST', headers, body });
+    d = await r.json();
+    if (!r.ok) return $('err').textContent = d.error;
+  }
+  connect(d.token);
+}
+
+function connect(token) {
+  socket = io({ auth: { token } });
+  socket.on('connect_error', (e) => $('err').textContent = e.message);
+  socket.on('connect', () => { $('auth').style.display='none'; $('chat').style.display='block'; });
+  socket.on('chat:message', (m) => add(`[${new Date(m.time).toLocaleTimeString()}] ${m.username}: ${m.text}`));
+  socket.on('chat:system', (m) => add(m.text, 'sys'));
+  socket.on('chat:online', (l) => $('online').textContent = 'Online: ' + l.join(', '));
+  socket.on('chat:private', (m) => add(`(private) ${m.from}: ${m.text}`, 'sys'));
+}
+function send() { const t=$('m').value; if(t){ socket.emit('chat:message', t); $('m').value=''; } }
+$('m').addEventListener('keydown', (e) => e.key==='Enter' && send());
+</script>
+</body>
+</html>
